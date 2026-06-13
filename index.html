@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Demo3 - LangChain 天气 Agent</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f0f2f5;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── 顶栏 ── */
+    .header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+      flex-shrink: 0;
+      min-height: 56px;
+      overflow: hidden;
+    }
+    .header-left {
+      display: flex; align-items: center; gap: 9px;
+      flex: 1; min-width: 0;
+    }
+    .header-avatar {
+      width: 36px; height: 36px; background: rgba(255,255,255,0.2);
+      border-radius: 50%; display: flex; align-items: center;
+      justify-content: center; font-size: 19px; flex-shrink: 0;
+    }
+    .header-info { min-width: 0; }
+    .header-title { font-size: 15px; font-weight: 600; white-space: nowrap; }
+    .header-sub {
+      font-size: 11px; opacity: 0.75; margin-top: 1px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    /* .badge {
+      background: rgba(255,255,255,0.2); border-radius: 10px;
+      padding: 2px 9px; font-size: 11px; white-space: nowrap; flex-shrink: 0;
+    } */
+    .header-right {
+      display: flex; align-items: center; gap: 8px;
+      flex-shrink: 0; margin-left: 10px;
+    }
+    .round-tip {
+      font-size: 11px; opacity: 0.8; white-space: nowrap;
+      background: rgba(255,255,255,0.15); border-radius: 10px;
+      padding: 2px 8px;
+    }
+    #reset-btn {
+      background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.35);
+      color: white; cursor: pointer; padding: 5px 12px;
+      border-radius: 14px; font-size: 12px; transition: background 0.2s;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    #reset-btn:hover { background: rgba(255,255,255,0.28); }
+
+    /* ── 聊天区域 ── */
+    .chat-area {
+      flex: 1; overflow-y: auto; padding: 18px 16px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .chat-area::-webkit-scrollbar { width: 4px; }
+    .chat-area::-webkit-scrollbar-thumb { background: #ccc; border-radius: 2px; }
+
+    /* ── 消息行 ── */
+    .msg { display: flex; gap: 9px; animation: fadeUp 0.25s ease; }
+    .msg.user { flex-direction: row-reverse; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg-avatar {
+      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 17px; background: white;
+      box-shadow: 0 1px 5px rgba(0,0,0,0.1);
+    }
+    .msg.user .msg-avatar { background: #667eea; }
+
+    .msg-body { max-width: 70%; display: flex; flex-direction: column; gap: 5px; }
+    .msg.user .msg-body { align-items: flex-end; }
+
+    /* 气泡 */
+    .bubble {
+      padding: 9px 13px; border-radius: 16px;
+      font-size: 14px; line-height: 1.65; word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .msg.user .bubble {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: white; border-bottom-right-radius: 4px;
+    }
+    .msg.bot .bubble {
+      background: white; color: #333;
+      border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+      min-height: 36px;
+    }
+
+    /* 流式光标 */
+    .cursor-blink::after {
+      content: '▍'; animation: blink 0.7s step-end infinite;
+      color: #667eea; font-size: 13px;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* ── 工具调用卡片 ── */
+    .tool-card {
+      background: #f6f7ff; border: 1px solid #dde0ff;
+      border-radius: 10px; overflow: hidden; font-size: 12.5px;
+      animation: fadeUp 0.2s ease;
+    }
+    .tool-header {
+      padding: 7px 12px; background: #eceeff; color: #5c6bc0;
+      display: flex; align-items: center; gap: 7px; cursor: pointer;
+      user-select: none;
+    }
+    .tool-header:hover { background: #e4e6ff; }
+    .tool-status { margin-left: auto; font-size: 11px; }
+    .tool-body { padding: 10px 12px; display: none; }
+    .tool-body.open { display: block; }
+    .tool-section { color: #888; font-size: 11px; margin-bottom: 3px; margin-top: 8px; }
+    .tool-section:first-child { margin-top: 0; }
+    .tool-body pre {
+      font-size: 11.5px; color: #444; white-space: pre-wrap;
+      line-height: 1.5; overflow-x: auto;
+      background: #f0f2ff; padding: 6px 8px; border-radius: 6px;
+    }
+
+    /* 加载动画 */
+    .thinking {
+      display: flex; align-items: center; gap: 5px;
+      color: #999; font-size: 13px; padding: 4px 0;
+    }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: #bbb; }
+    .dot:nth-child(1) { animation: bounce 1.2s 0s infinite; }
+    .dot:nth-child(2) { animation: bounce 1.2s 0.2s infinite; }
+    .dot:nth-child(3) { animation: bounce 1.2s 0.4s infinite; }
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); background: #bbb; }
+      30% { transform: translateY(-6px); background: #667eea; }
+    }
+
+    /* ── 输入区 ── */
+    .input-wrap {
+      flex-shrink: 0; padding: 10px 14px;
+      background: white; border-top: 1px solid #e8e8e8;
+      display: flex; gap: 9px; align-items: flex-end;
+    }
+    #question {
+      flex: 1; border: 1.5px solid #ddd; border-radius: 20px;
+      padding: 9px 15px; font-size: 14px; outline: none;
+      resize: none; max-height: 110px; line-height: 1.5;
+      font-family: inherit; transition: border-color 0.2s;
+    }
+    #question:focus { border-color: #667eea; }
+    #send-btn {
+      width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      border: none; cursor: pointer; color: white; font-size: 16px;
+      display: flex; align-items: center; justify-content: center;
+      transition: opacity 0.2s;
+    }
+    #send-btn:hover { opacity: 0.85; }
+    #send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .input-hint { text-align: center; font-size: 11px; color: #ccc; padding: 3px 0 7px; flex-shrink: 0; }
+
+    /* 欢迎屏 */
+    .welcome { text-align: center; padding: 24px 0; color: #999; }
+    .welcome .icon { font-size: 44px; margin-bottom: 10px; }
+    .welcome .title { font-size: 16px; font-weight: 600; color: #555; margin-bottom: 6px; }
+    .welcome .desc { font-size: 13px; margin-bottom: 14px; }
+    .capability-list {
+      display: flex; flex-direction: column; gap: 7px;
+      margin: 0 auto 16px; max-width: 320px; text-align: left;
+    }
+    .cap-item {
+      display: flex; align-items: flex-start; gap: 9px;
+      background: white; border-radius: 10px; padding: 9px 13px;
+      font-size: 13px; color: #555; box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    }
+    .cap-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+    .cap-text strong { display: block; font-size: 13px; color: #444; margin-bottom: 1px; }
+    .cap-text span { font-size: 11.5px; color: #999; }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    .example-chip {
+      background: white; border: 1px solid #e0e0ff; color: #667eea;
+      border-radius: 16px; padding: 5px 13px; font-size: 12.5px;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .example-chip:hover { background: #667eea; color: white; border-color: #667eea; }
+  </style>
+</head>
+<body>
+
+<!-- 顶栏 -->
+<div class="header">
+  <div class="header-left">
+    <div class="header-avatar">🌤️</div>
+    <div class="header-info">
+      <div class="header-title">天气 Agent</div>
+      <div class="header-sub">我叫晴晴，和我对话吧</div>
+    </div>
+    <!-- <span class="badge">Demo3</span> -->
+  </div>
+  <div class="header-right">
+    <span class="round-tip" id="round-tip" style="display:none"></span>
+    <button id="reset-btn" onclick="resetSession()">🔄 新对话</button>
+  </div>
+</div>
+
+<!-- 聊天区域 -->
+<div class="chat-area" id="chat-area">
+  <div class="welcome" id="welcome">
+    <div class="icon">🌤️</div>
+    <div class="title">你好！我是晴晴</div>
+    <div class="desc">实时天气查询助手，支持多轮对话 · 工具调用过程可见</div>
+    <div class="capability-list">
+      <div class="cap-item">
+        <span class="cap-icon">🌦️</span>
+        <div class="cap-text">
+          <strong>实时天气查询</strong>
+          <span>获取任意城市今天 / 明天 / 近三天预报</span>
+        </div>
+      </div>
+      <div class="cap-item">
+        <span class="cap-icon">💬</span>
+        <div class="cap-text">
+          <strong>多轮对话记忆</strong>
+          <span>记住上下文，支持连续追问</span>
+        </div>
+      </div>
+      <div class="cap-item">
+        <span class="cap-icon">🔧</span>
+        <div class="cap-text">
+          <strong>工具调用可视化</strong>
+          <span>实时展示 Agent 调用工具的输入 / 输出</span>
+        </div>
+      </div>
+      <div class="cap-item">
+        <span class="cap-icon">🚶</span>
+        <div class="cap-text">
+          <strong>出行建议</strong>
+          <span>根据天气给出穿衣、带伞、出行等建议</span>
+        </div>
+      </div>
+    </div>
+    <div class="examples">
+      <span class="example-chip" onclick="useExample(this)">北京今天天气怎么样？</span>
+      <span class="example-chip" onclick="useExample(this)">上海明天适合出门吗？</span>
+      <span class="example-chip" onclick="useExample(this)">成都近三天天气预报</span>
+      <span class="example-chip" onclick="useExample(this)">石家庄今天要带伞吗？</span>
+    </div>
+  </div>
+</div>
+
+<!-- 输入区 -->
+<div class="input-wrap">
+  <textarea id="question" placeholder="问我任意城市的天气…" rows="1"
+    onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+  <button id="send-btn" onclick="sendMessage()">➤</button>
+</div>
+<div class="input-hint">Enter 发送 · Shift+Enter 换行</div>
+
+<script>
+  let sessionId = localStorage.getItem('wt-sid') || ('sid-' + Date.now());
+  localStorage.setItem('wt-sid', sessionId);
+  let roundCount = 0;
+  let isStreaming = false;
+
+  // ── 工具函数 ──────────────────────────────────────
+  function esc(s) {
+    return String(s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function scrollBottom() {
+    const el = document.getElementById('chat-area');
+    el.scrollTop = el.scrollHeight;
+  }
+  function autoResize(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 110) + 'px';
+  }
+  function handleKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  }
+  function useExample(el) {
+    document.getElementById('question').value = el.textContent;
+    sendMessage();
+  }
+  function setBtn(disabled) {
+    document.getElementById('send-btn').disabled = disabled;
+    isStreaming = disabled;
+  }
+
+  // ── 追加用户消息 ──────────────────────────────────
+  function appendUser(text) {
+    const area = document.getElementById('chat-area');
+    const welcome = document.getElementById('welcome');
+    if (welcome) welcome.remove();
+    const el = document.createElement('div');
+    el.className = 'msg user';
+    el.innerHTML = `
+      <div class="msg-avatar" style="background:#667eea;color:white">👤</div>
+      <div class="msg-body"><div class="bubble">${esc(text)}</div></div>`;
+    area.appendChild(el);
+    scrollBottom();
+  }
+
+  // ── 创建 Bot 消息容器（空壳，后续动态填充）──────────
+  function createBotShell() {
+    const area = document.getElementById('chat-area');
+    const el = document.createElement('div');
+    el.className = 'msg bot';
+    el.innerHTML = `
+      <div class="msg-avatar">🤖</div>
+      <div class="msg-body" id="bot-body-${Date.now()}">
+        <div class="thinking"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span style="margin-left:4px">思考中…</span></div>
+      </div>`;
+    area.appendChild(el);
+    scrollBottom();
+    return el.querySelector('.msg-body');
+  }
+
+  // ── 工具卡片：创建（tool_start）────────────────────
+  function addToolCard(body, name, input) {
+    // 移除 thinking 动画
+    const thinking = body.querySelector('.thinking');
+    if (thinking) thinking.remove();
+
+    const inputStr = typeof input === 'object' ? JSON.stringify(input, null, 2) : String(input);
+    const card = document.createElement('div');
+    card.className = 'tool-card';
+    card.dataset.tool = name;
+    card.innerHTML = `
+      <div class="tool-header" onclick="toggleCard(this)">
+        <span>🔧</span>
+        <span>调用工具：<b>${esc(name)}</b></span>
+        <span class="tool-status">⏳ 执行中…</span>
+      </div>
+      <div class="tool-body open">
+        <div class="tool-section">📥 输入参数</div>
+        <pre>${esc(inputStr)}</pre>
+        <div class="tool-section">📤 返回结果</div>
+        <pre class="tool-result" style="color:#aaa">等待返回…</pre>
+      </div>`;
+    body.appendChild(card);
+    scrollBottom();
+    return card;
+  }
+
+  // ── 工具卡片：更新结果（tool_end）──────────────────
+  function updateToolCard(body, name, output, isError) {
+    const card = [...body.querySelectorAll('.tool-card')].reverse()
+      .find(c => c.dataset.tool === name);
+    if (!card) return;
+
+    const statusEl = card.querySelector('.tool-status');
+    statusEl.textContent = isError ? '❌ 失败' : '✅ 完成';
+
+    const resultEl = card.querySelector('.tool-result');
+    let outputStr;
+    try { outputStr = JSON.stringify(JSON.parse(output), null, 2); }
+    catch { outputStr = String(output); }
+    resultEl.textContent = outputStr;
+    resultEl.style.color = isError ? '#e53935' : '#444';
+
+    // 自动折叠卡片
+    card.querySelector('.tool-body').classList.remove('open');
+    scrollBottom();
+  }
+
+  // ── 流式 token 追加到文字气泡 ──────────────────────
+  let currentBubble = null;
+  function ensureBubble(body) {
+    if (!currentBubble) {
+      const thinking = body.querySelector('.thinking');
+      if (thinking) thinking.remove();
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble cursor-blink';
+      body.appendChild(bubble);
+      currentBubble = bubble;
+    }
+    return currentBubble;
+  }
+  function appendToken(body, token) {
+    const bubble = ensureBubble(body);
+    bubble.textContent += token;
+    scrollBottom();
+  }
+  function finalizeBubble() {
+    if (currentBubble) {
+      currentBubble.classList.remove('cursor-blink');
+      currentBubble = null;
+    }
+  }
+
+  // ── 工具卡片折叠 ──────────────────────────────────
+  function toggleCard(header) {
+    const body = header.nextElementSibling;
+    body.classList.toggle('open');
+  }
+
+  // ── 主发送逻辑 ─────────────────────────────────────
+  async function sendMessage() {
+    if (isStreaming) return;
+    const ta = document.getElementById('question');
+    const question = ta.value.trim();
+    if (!question) return;
+
+    ta.value = '';
+    ta.style.height = 'auto';
+    setBtn(true);
+    currentBubble = null;
+
+    appendUser(question);
+    const botBody = createBotShell();
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, sessionId })
+      });
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        // 按行处理，保留未完整的最后一行
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          let data;
+          try { data = JSON.parse(line.slice(6)); } catch { continue; }
+
+          if (data.type === 'tool_start') {
+            addToolCard(botBody, data.name, data.input);
+
+          } else if (data.type === 'tool_end') {
+            updateToolCard(botBody, data.name, data.output, data.isError);
+            // 重新显示 thinking 动画，等待下一步
+            if (!botBody.querySelector('.bubble') && !botBody.querySelector('.thinking')) {
+              const t = document.createElement('div');
+              t.className = 'thinking';
+              t.innerHTML = '<div class="dot"></div><div class="dot"></div><div class="dot"></div><span style="margin-left:4px">整理回答中…</span>';
+              botBody.appendChild(t);
+            }
+
+          } else if (data.type === 'token') {
+            // 移除 thinking 动画（首个 token 到达时）
+            const thinking = botBody.querySelector('.thinking');
+            if (thinking) thinking.remove();
+            appendToken(botBody, data.content);
+
+          } else if (data.type === 'done') {
+            finalizeBubble();
+            roundCount = data.historyLength || roundCount + 1;
+            const tip = document.getElementById('round-tip');
+            tip.textContent = `第 ${roundCount} 轮`;
+            tip.style.display = 'inline';
+            tip.style.display = 'inline';
+
+          } else if (data.type === 'error') {
+            const thinking = botBody.querySelector('.thinking');
+            if (thinking) thinking.remove();
+            const errBubble = document.createElement('div');
+            errBubble.className = 'bubble';
+            errBubble.style.color = '#e53935';
+            errBubble.textContent = '出错：' + data.message;
+            botBody.appendChild(errBubble);
+          }
+        }
+      }
+    } catch (err) {
+      const thinking = botBody.querySelector('.thinking');
+      if (thinking) thinking.remove();
+      const errBubble = document.createElement('div');
+      errBubble.className = 'bubble';
+      errBubble.style.color = '#e53935';
+      errBubble.textContent = '网络异常：' + err.message;
+      botBody.appendChild(errBubble);
+    }
+
+    finalizeBubble();
+    setBtn(false);
+    document.getElementById('question').focus();
+  }
+
+  // ── 重置会话 ───────────────────────────────────────
+  async function resetSession() {
+    if (isStreaming) return;
+    if (!confirm('确认开启新对话？上下文将被清空。')) return;
+    await fetch('/api/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId })
+    });
+    sessionId = 'sid-' + Date.now();
+    localStorage.setItem('wt-sid', sessionId);
+    roundCount = 0;
+    const tip = document.getElementById('round-tip');
+    tip.textContent = '';
+    tip.style.display = 'none';
+    document.getElementById('chat-area').innerHTML = `
+      <div class="welcome" id="welcome">
+        <div class="icon">🌤️</div>
+        <div class="title">你好！我是晴晴</div>
+        <div class="desc">新对话已开始，上下文已清空</div>
+        <div class="examples">
+          <span class="example-chip" onclick="useExample(this)">北京今天天气怎么样？</span>
+          <span class="example-chip" onclick="useExample(this)">上海明天适合出门吗？</span>
+        </div>
+      </div>`;
+  }
+</script>
+</body>
+</html>

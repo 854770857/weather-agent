@@ -1,0 +1,20 @@
+{
+  "name": "demo3-langchain-agent",
+  "version": "1.0.0",
+  "description": "LangChain 标准 AI Agent - 多轮对话 + 工具调用",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "axios": "^1.17.0",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "@langchain/openai": "^0.3.0",
+    "@langchain/core": "^0.3.0",
+    "langchain": "^0.3.0",
+    "zod": "^3.23.8"
+  }
+}
