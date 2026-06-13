@@ -1,7 +1,7 @@
 {
   "name": "demo3-langchain-agent",
   "version": "1.0.0",
-  "description": "LangChain 标准 AI Agent - 多轮对话 + 工具调用",
+  "description": "智能天气助手 AI Agent — 基于 LangChain + DeepSeek，调用 Open-Meteo 实时天气 API，支持工具调用、SSE 流式输出与多轮对话",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
